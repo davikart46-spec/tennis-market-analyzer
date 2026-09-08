@@ -20,13 +20,15 @@ export async function resolveSignal(result, config) {
 }
 
 export function telegramText(signal, evPct) {
+  const odds = (probability) => (1 / probability).toFixed(2);
   return [
     "🧪 SINAL PAPER — nenhuma aposta real",
     `🎮 ${signal.event}`,
     `🎯 ${signal.selection}`,
     `📍 ${signal.gameState}`,
-    `💵 Preço: $${signal.entryPrice.toFixed(2)} (máx. $${signal.maxPrice.toFixed(2)})`,
-    `📊 Modelo: ${(signal.fairProbability * 100).toFixed(1)}% | EV líquido est.: ${(evPct * 100).toFixed(1)}%`,
+    `💵 Odd de entrada: ${odds(signal.entryPrice)} (mín. ${odds(signal.maxPrice)})`,
+    `📊 Odd justa do modelo: ${odds(signal.fairProbability)} (${(signal.fairProbability * 100).toFixed(1)}%)`,
+    `📈 EV líquido estimado: ${(evPct * 100).toFixed(1)}%`,
     `🧾 Stake simulada: US$ ${signal.stake.toFixed(2)}`,
     `⚡ Latência: ${signal.latencyMs} ms`,
     `🧠 ${signal.reason}`,
