@@ -4,7 +4,7 @@ Worker 24h de paper trading pré-live para tênis. Ele não executa apostas reai
 
 ## Funcionamento
 
-- Busca partidas ATP/WTA de simples na API-Tennis.
+- Busca circuitos e partidas de tênis na The Odds API.
 - Usa odds Home/Away de pelo menos três casas, retira a margem de cada par e calcula a mediana como referência.
 - Localiza o mesmo jogo e o livro de ofertas na Polymarket.
 - Rejeita jogo divergente, pouca liquidez, spread alto, dado atrasado e EV líquido insuficiente.
@@ -27,13 +27,13 @@ O comando de inicialização é `npm start`. Configure as variáveis diretamente
 - `TENNIS_ENTRY_WINDOW_MIN=30`
 - `TENNIS_ENTRY_WINDOW_MAX=180`
 - `TENNIS_POLL_INTERVAL_MS=300000`
-- `API_TENNIS_KEY`
+- `THE_ODDS_API_KEY`
 - `TELEGRAM_BOT_TOKEN`
 - `TELEGRAM_CHAT_ID`
 - `DASHBOARD_INGEST_URL`
 - `SITES_BYPASS_TOKEN`
 
-`PANDASCORE_API_TOKEN` pode continuar no Railway, mas não é usado nesta versão.
+`API_TENNIS_KEY` e `PANDASCORE_API_TOKEN` podem continuar no Railway, mas não são usados nesta versão.
 
 ## Limites do teste
 

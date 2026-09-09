@@ -1,7 +1,7 @@
 import { evaluateSnapshot, settleSignal } from "./engine.mjs";
 import { replaySnapshots } from "./replay-data.mjs";
 import { resolveSignal, saveSignal, sendTelegram, telegramText } from "./adapters.mjs";
-import { consensusForMatch, fixtureStartMs, getTennisWindow, selectPreliveFixtures } from "./tennis.mjs";
+import { consensusForOddsEvent, getEventOdds, getTennisCandidates } from "./odds-api.mjs";
 import { findTennisEvent, quotePlayer, resolvedMarket } from "./polymarket.mjs";
 
 const bool = (value, fallback) => value === undefined ? fallback : value.toLowerCase() === "true";
@@ -17,7 +17,7 @@ const config = {
   entryWindowMax: number(process.env.TENNIS_ENTRY_WINDOW_MAX, 180),
   pollIntervalMs: Math.max(60_000, number(process.env.TENNIS_POLL_INTERVAL_MS, 300_000)),
   dryRun: bool(process.env.DRY_RUN, true),
-  apiTennisKey: process.env.API_TENNIS_KEY,
+  oddsApiKey: process.env.THE_ODDS_API_KEY,
   telegramToken: process.env.TELEGRAM_BOT_TOKEN,
   telegramChatId: process.env.TELEGRAM_CHAT_ID,
   dashboardUrl: process.env.DASHBOARD_INGEST_URL,
@@ -49,29 +49,30 @@ async function publishDecision(decision, quote) {
   return !saved.duplicate;
 }
 
-async function analyzeFixture(fixture, allOdds, nowMs) {
-  const consensus = consensusForMatch(allOdds, fixture.event_key);
+async function analyzeEvent(eventInfo, nowMs) {
+  const { event, remaining } = await getEventOdds(config.oddsApiKey, eventInfo);
+  const consensus = consensusForOddsEvent(event);
   if (!consensus) return 0;
-  const startMs = fixtureStartMs(fixture);
-  const event = await findTennisEvent(fixture.event_first_player, fixture.event_second_player, startMs);
-  if (!event) return 0;
+  const startMs = Date.parse(eventInfo.commence_time);
+  const polymarketEvent = await findTennisEvent(eventInfo.home_team, eventInfo.away_team, startMs);
+  if (!polymarketEvent) return 0;
 
   const minutes = Math.max(0, Math.round((startMs - nowMs) / 60_000));
   const sides = [
-    { key:"first", player:fixture.event_first_player, playerKey:fixture.first_player_key, probability:consensus.homeProbability },
-    { key:"second", player:fixture.event_second_player, playerKey:fixture.second_player_key, probability:consensus.awayProbability },
+    { key:"first", player:eventInfo.home_team, probability:consensus.firstProbability },
+    { key:"second", player:eventInfo.away_team, probability:consensus.secondProbability },
   ];
   let published = 0;
   for (const side of sides) {
     const quoteStartedAt = Date.now();
-    const quote = await quotePlayer(event, side.player);
+    const quote = await quotePlayer(polymarketEvent, side.player);
     if (!quote || quote.liquidity < config.minLiquidity) continue;
     const receivedAt = Date.now();
     const snapshot = {
-      id: `tennis-${fixture.event_key}-${side.playerKey ?? side.key}`,
+      id: `tennis-${eventInfo.id}-${side.key}`,
       sport: "Tennis",
-      competition: `${fixture.tournament_name ?? "Torneio"}${fixture.tournament_round ? ` • ${fixture.tournament_round}` : ""}`,
-      event: `${fixture.event_first_player} x ${fixture.event_second_player}`,
+      competition: eventInfo.competition ?? eventInfo.sport_title ?? "Torneio",
+      event: `${eventInfo.home_team} x ${eventInfo.away_team}`,
       market: "Vencedor da partida",
       selection: `${side.player} vence`,
       gameState: `Pré-live • começa em aproximadamente ${minutes} min`,
@@ -84,12 +85,12 @@ async function analyzeFixture(fixture, allOdds, nowMs) {
       processingMs: 0,
       marketSuspended: false,
       startsAt: new Date(startMs).toISOString(),
-      source: "Polymarket + consenso sem margem API-Tennis",
+      source: "Polymarket + consenso sem margem The Odds API",
       sourceMarketId: quote.marketId,
       sourceOutcomeIndex: quote.outcomeIndex,
       liquidity: quote.liquidity,
       referenceBooks: consensus.bookCount,
-      reason: `Consenso sem margem de ${consensus.bookCount} casas; dispersão ${(consensus.dispersion * 100).toFixed(1)} p.p.`,
+      reason: `Consenso sem margem de ${consensus.bookCount} casas; dispersão ${(consensus.dispersion * 100).toFixed(1)} p.p.; créditos restantes ${Number.isFinite(remaining) ? remaining : "n/d"}.`,
     };
     const decision = evaluateSnapshot(snapshot, config);
     if (await publishDecision(decision, quote)) published++;
@@ -115,25 +116,20 @@ async function runTennisCycle() {
   if (cycleRunning) return;
   cycleRunning = true;
   try {
-    if (!config.apiTennisKey) {
-      console.log("API_TENNIS_KEY ausente; aguardando configuração.");
+    if (!config.oddsApiKey) {
+      console.log("THE_ODDS_API_KEY ausente; aguardando configuração.");
       return;
     }
     const nowMs = Date.now();
-    const { fixtures, odds, oddsMode } = await getTennisWindow(
-      config.apiTennisKey,
-      new Date(nowMs),
-      config.entryWindowMin,
-      config.entryWindowMax,
-    );
-    const candidates = selectPreliveFixtures(fixtures, nowMs, config.entryWindowMin, config.entryWindowMax).slice(0, 30);
+    const { events, sportCount } = await getTennisCandidates(config.oddsApiKey, nowMs, config.entryWindowMin, config.entryWindowMax);
+    const candidates = events.slice(0, 10);
     let published = 0;
-    for (const fixture of candidates) {
-      try { published += await analyzeFixture(fixture, odds, nowMs); }
-      catch (error) { console.error(`Falha no evento ${fixture.event_key}:`, error.message); }
+    for (const event of candidates) {
+      try { published += await analyzeEvent(event, nowMs); }
+      catch (error) { console.error(`Falha no evento ${event.id}:`, error.message); }
     }
     await settlePending();
-    console.log(`Ciclo Tennis: ${candidates.length} candidatos; ${published} novos sinais; ${pending.size} pendentes; odds=${oddsMode}.`);
+    console.log(`Ciclo Tennis: ${sportCount} circuitos; ${candidates.length} candidatos; ${published} novos sinais; ${pending.size} pendentes.`);
   } catch (error) {
     console.error("Falha no ciclo Tennis:", error.message);
   } finally {
@@ -156,7 +152,7 @@ async function runReplayOnce() {
 }
 
 console.log("PolyEdge Tennis iniciado em modo paper pré-live.");
-console.log(`DRY_RUN=${config.dryRun}; API Tennis=${config.apiTennisKey ? "configurada" : "aguardando"}; janela=${config.entryWindowMin}-${config.entryWindowMax}min.`);
+console.log(`DRY_RUN=${config.dryRun}; The Odds API=${config.oddsApiKey ? "configurada" : "aguardando"}; janela=${config.entryWindowMin}-${config.entryWindowMax}min.`);
 await discoverChatId();
 if (bool(process.env.RUN_REPLAY_ON_START, false)) await runReplayOnce();
 await runTennisCycle();
