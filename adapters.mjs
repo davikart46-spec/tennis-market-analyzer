@@ -9,7 +9,7 @@ export async function saveSignal(signal, config) {
   if (!config.dashboardUrl || config.dryRun) return { skipped: true };
   const response = await fetch(config.dashboardUrl, { method: "POST", headers: headers(config), body: JSON.stringify(signal) });
   if (!response.ok && response.status !== 409) throw new Error(`dashboard POST: ${response.status}`);
-  return { skipped: false };
+  return { skipped: false, duplicate: response.status === 409 };
 }
 
 export async function resolveSignal(result, config) {
@@ -22,15 +22,18 @@ export async function resolveSignal(result, config) {
 export function telegramText(signal, evPct) {
   const odds = (probability) => (1 / probability).toFixed(2);
   return [
-    "🧪 SINAL PAPER — nenhuma aposta real",
-    `🎮 ${signal.event}`,
+    "🧪 SINAL PAPER PRÉ-LIVE — nenhuma aposta real",
+    `🎾 ${signal.event}`,
+    `🏆 ${signal.competition}`,
     `🎯 ${signal.selection}`,
-    `📍 ${signal.gameState}`,
-    `💵 Odd de entrada: ${odds(signal.entryPrice)} (mín. ${odds(signal.maxPrice)})`,
+    `🕐 ${signal.gameState}`,
+    `💵 Odd de entrada: ${odds(signal.entryPrice)} (mínima aceitável: ${odds(signal.maxPrice)})`,
     `📊 Odd justa do modelo: ${odds(signal.fairProbability)} (${(signal.fairProbability * 100).toFixed(1)}%)`,
     `📈 EV líquido estimado: ${(evPct * 100).toFixed(1)}%`,
+    ...(signal.referenceBooks ? [`📚 Referência: ${signal.referenceBooks} casas`] : []),
+    ...(signal.liquidity ? [`💧 Liquidez Polymarket: US$ ${Math.round(signal.liquidity).toLocaleString("pt-BR")}`] : []),
     `🧾 Stake simulada: US$ ${signal.stake.toFixed(2)}`,
-    `⚡ Latência: ${signal.latencyMs} ms`,
+    `⚡ Processamento: ${signal.latencyMs} ms`,
     `🧠 ${signal.reason}`,
   ].join("\n");
 }
