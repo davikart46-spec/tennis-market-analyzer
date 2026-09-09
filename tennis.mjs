@@ -21,7 +21,10 @@ async function apiTennis(method, apiKey, params = {}) {
   const response = await fetch(url, { signal: AbortSignal.timeout(20_000) });
   if (!response.ok) throw new Error(`API Tennis ${method}: HTTP ${response.status}`);
   const body = await response.json();
-  if (Number(body.success) !== 1) throw new Error(`API Tennis ${method}: ${body.error ?? "resposta inválida"}`);
+  if (Number(body.success) !== 1) {
+    const detail = body.message ?? body.error_message ?? body.error_description ?? body.error ?? "resposta inválida";
+    throw new Error(`API Tennis ${method}: ${detail}`);
+  }
   return body.result;
 }
 
@@ -53,10 +56,10 @@ export function selectPreliveFixtures(fixtures, nowMs, minMinutes, maxMinutes) {
 
 export async function getTennisWindow(apiKey, now = new Date()) {
   const tomorrow = new Date(now.getTime() + 86_400_000);
-  const params = { date_start: ymd(now), date_stop: ymd(tomorrow), timezone: "UTC" };
+  const dateParams = { date_start: ymd(now), date_stop: ymd(tomorrow) };
   const [fixtures, odds] = await Promise.all([
-    apiTennis("get_fixtures", apiKey, params),
-    apiTennis("get_odds", apiKey, params),
+    apiTennis("get_fixtures", apiKey, { ...dateParams, timezone: "UTC" }),
+    apiTennis("get_odds", apiKey, dateParams),
   ]);
   return { fixtures: Array.isArray(fixtures) ? fixtures : [], odds: odds ?? {} };
 }
