@@ -120,7 +120,12 @@ async function runTennisCycle() {
       return;
     }
     const nowMs = Date.now();
-    const { fixtures, odds } = await getTennisWindow(config.apiTennisKey, new Date(nowMs));
+    const { fixtures, odds, oddsMode } = await getTennisWindow(
+      config.apiTennisKey,
+      new Date(nowMs),
+      config.entryWindowMin,
+      config.entryWindowMax,
+    );
     const candidates = selectPreliveFixtures(fixtures, nowMs, config.entryWindowMin, config.entryWindowMax).slice(0, 30);
     let published = 0;
     for (const fixture of candidates) {
@@ -128,7 +133,7 @@ async function runTennisCycle() {
       catch (error) { console.error(`Falha no evento ${fixture.event_key}:`, error.message); }
     }
     await settlePending();
-    console.log(`Ciclo Tennis: ${candidates.length} candidatos; ${published} novos sinais; ${pending.size} pendentes.`);
+    console.log(`Ciclo Tennis: ${candidates.length} candidatos; ${published} novos sinais; ${pending.size} pendentes; odds=${oddsMode}.`);
   } catch (error) {
     console.error("Falha no ciclo Tennis:", error.message);
   } finally {

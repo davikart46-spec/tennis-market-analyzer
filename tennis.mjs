@@ -22,8 +22,10 @@ async function apiTennis(method, apiKey, params = {}) {
   if (!response.ok) throw new Error(`API Tennis ${method}: HTTP ${response.status}`);
   const body = await response.json();
   if (Number(body.success) !== 1) {
-    const detail = body.message ?? body.error_message ?? body.error_description ?? body.error ?? "resposta inválida";
-    throw new Error(`API Tennis ${method}: ${detail}`);
+    const detail = [body.message, body.description, body.error_message, body.error_description, body.error]
+      .filter((value) => typeof value === "string" || typeof value === "number")
+      .join(" | ");
+    throw new Error(`API Tennis ${method}: ${detail || "resposta inválida"}`);
   }
   return body.result;
 }
@@ -54,14 +56,31 @@ export function selectPreliveFixtures(fixtures, nowMs, minMinutes, maxMinutes) {
   });
 }
 
-export async function getTennisWindow(apiKey, now = new Date()) {
+export async function getTennisWindow(apiKey, now = new Date(), minMinutes = 30, maxMinutes = 180) {
   const tomorrow = new Date(now.getTime() + 86_400_000);
   const dateParams = { date_start: ymd(now), date_stop: ymd(tomorrow) };
-  const [fixtures, odds] = await Promise.all([
-    apiTennis("get_fixtures", apiKey, { ...dateParams, timezone: "UTC" }),
-    apiTennis("get_odds", apiKey, dateParams),
-  ]);
-  return { fixtures: Array.isArray(fixtures) ? fixtures : [], odds: odds ?? {} };
+  const result = await apiTennis("get_fixtures", apiKey, { ...dateParams, timezone: "UTC" });
+  const fixtures = Array.isArray(result) ? result : [];
+  try {
+    const odds = await apiTennis("get_odds", apiKey, dateParams);
+    return { fixtures, odds: odds ?? {}, oddsMode:"date-range" };
+  } catch (batchError) {
+    const candidates = selectPreliveFixtures(fixtures, now.getTime(), minMinutes, maxMinutes).slice(0, 20);
+    if (candidates.length === 0) return { fixtures, odds:{}, oddsMode:"no-candidates" };
+    const odds = {};
+    let successfulResponses = 0;
+    for (const fixture of candidates) {
+      try {
+        const matchOdds = await apiTennis("get_odds", apiKey, { match_key:fixture.event_key });
+        Object.assign(odds, matchOdds ?? {});
+        successfulResponses++;
+      } catch (error) {
+        if (!error.message.endsWith(": 1")) throw error;
+      }
+    }
+    if (successfulResponses === 0) throw batchError;
+    return { fixtures, odds, oddsMode:"per-match-fallback" };
+  }
 }
 
 export function consensusForMatch(allOdds, eventKey) {
