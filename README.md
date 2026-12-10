@@ -1,4 +1,4 @@
-# PolyEdge Bot
+# tennis-market-analyzer
 
 Worker 24h de paper trading pré-live para tênis. Ele não executa apostas reais.
 
